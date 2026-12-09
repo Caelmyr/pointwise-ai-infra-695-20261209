@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from fractions import Fraction
 
+from .region import classify as joint_classify
+
 
 @dataclass(frozen=True, slots=True)
 class Paired:
@@ -45,16 +47,23 @@ class Paired:
         return {'pairs':self.n,'means':[str(x),str(y)],'spreads':[str(ref),str(sig)]}
 
 
-def state(moments,reference,ratio,scale):
+def state(moments, reference, ratio, scale):
+    """Qualification state for the joint region against one checked band.
+
+    ``reference`` is the observed checked band (the check's reference band
+    intersected with the fixture's physically usable interval), or ``None``
+    when that physical intersection is empty.
+    """
     if reference is None:
         return 'pending'
-    x,y=moments.center()
-    if x<=0:
-        return 'pending'
-    return 'qualified' if ratio.contains(y/x) else 'held'
+    return joint_classify(moments, ratio, reference, scale)
 
 
-def check(moments,fixture,criterion):
-    domain=criterion.actual(fixture)
-    return {**criterion.document(),'used_reference':domain.document() if domain else None,
-            'state':state(moments,domain,criterion.ratio,criterion.scale)}
+def check(moments, fixture, criterion):
+    domain = criterion.actual(fixture)
+    if domain is None:
+        result_state = 'pending'
+    else:
+        result_state = state(moments, domain, criterion.ratio, criterion.scale)
+    return {**criterion.document(), 'used_reference': domain.document() if domain else None,
+            'state': result_state}

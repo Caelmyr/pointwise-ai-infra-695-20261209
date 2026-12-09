@@ -4,25 +4,61 @@ from ..archive import evidence_diff
 from ..meter import Band, Capture, Check, Order, Paired, Rejected, array, check, integer, label, marginal_result, real, revision
 
 
-def available(store,order):
+def evaluate(store, order):
+    """Compute every currently claimable fixture's live proposal.
+
+    Each proposal uses the fixture's registered physical interval and the
+    latest captured revision of its bound disc.  The paired sufficient totals
+    are returned alongside the proposals so sealing can preserve the exact
+    original joint evidence.  Views never reserve a fixture.
+    """
+    entries = []
+    proofs = {}
+    evidence = {}  # disc -> (latest Capture, Paired), shared by co-located fixtures
     for identity in order.fixtures:
-        fixture=store.fixture(identity)
+        fixture = store.fixture(identity)
         if fixture['holder'] is not None:
             continue
-        source=store.sample(fixture['disc'])
-        domain=Band.from_input(fixture['reference'],'reference',positive=True)
-        samples=Paired.capture(source.pairs)
-        yield {'fixture':identity,'disc':source.disc,'revision':source.revision,'reference':domain.document(),
-               'observations':samples.observations(),'checks':[check(samples,domain,criterion) for criterion in order.checks]}
+        if fixture['disc'] not in evidence:
+            source = store.sample(fixture['disc'])
+            evidence[fixture['disc']] = (source, Paired.capture(source.pairs))
+        source, samples = evidence[fixture['disc']]
+        domain = Band.from_input(fixture['reference'], 'reference', positive=True)
+        entries.append({'fixture': identity, 'disc': source.disc, 'revision': source.revision,
+                        'reference': domain.document(), 'observations': samples.observations(),
+                        'checks': [check(samples, domain, criterion) for criterion in order.checks]})
+        proofs[identity] = samples.proof()
+    return entries, proofs
+
+
+def available(store, order):
+    entries, _ = evaluate(store, order)
+    return entries
 
 
 def qualified(proposal):
-    return sum(item['state']=='qualified' for item in proposal['checks'])
+    return sum(item['state'] == 'qualified' for item in proposal['checks'])
 
 
-def choose(order,candidates):
-    return max((entry for entry in candidates if qualified(entry)),
-               key=lambda proposal:(qualified(proposal),proposal['fixture']==order.preference),default=None)
+def choose(order, candidates):
+    """Pick one currently available fixture maximizing qualified checks.
+
+    Ties honor an effective ``prefer`` naming a tied available fixture;
+    otherwise policy ``first`` keeps recorded order and ``any`` permits any
+    tied alternative (the deterministic recorded-order choice is valid for
+    both).  Returns None when no candidate qualifies any check.
+    """
+    scored = [(qualified(entry), position, entry)
+              for position, entry in enumerate(candidates)]
+    best = max((count for count, _, _ in scored), default=0)
+    if best <= 0:
+        return None
+    tied = [(position, entry) for count, position, entry in scored if count == best]
+    if order.preference is not None:
+        for _, entry in tied:
+            if entry['fixture'] == order.preference:
+                return entry
+    return tied[0][1]
 
 
 class Bench:
@@ -60,7 +96,7 @@ class Bench:
         published,_=self.store.read(order.name)
         if published is not None:
             return published
-        entries=list(available(self.store,order))
+        entries,_=evaluate(self.store,order)
         preferred=choose(order,entries)
         self.store.store_preview(order.name,preferred)
         return {'order':order.name,'proposed':preferred,'fixtures':entries}
@@ -69,13 +105,18 @@ class Bench:
         order=self.store.order(label(data.get('order'),'order'))
         published,_=self.store.read(order.name)
         if published is not None:
+            # Repeated sealing returns the exact original paper; the order
+            # never spends a fixture twice.
             return published
-        selected=self.store.preview(order.name) or choose(order,available(self.store,order))
+        # Decide as of the signing site: current claim status and the latest
+        # captured revision of each bound disc, never a stale preview.
+        entries,proofs=evaluate(self.store,order)
+        selected=choose(order,entries)
         if selected is None:
             return {'order':order.name,'state':'open','reason':'no_qualified_fixture'}
         self.store.claim(selected['fixture'],order.name)
         report={'order':order.name,'state':'sealed',**selected}
-        self.store.seal(order.name,report)
+        self.store.seal(order.name,report,source=proofs[selected['fixture']])
         return report
 
     def receipt(self,data):
@@ -92,14 +133,26 @@ class Bench:
         return publication,proof
 
     def audit_result(self,publication,proof,current):
-        actual=Band.from_input(publication['reference'],'reference',positive=True)
-        supported=current.actual(actual)
+        # Audits always keep the fixture's originally registered reference
+        # interval as the physical source; the audit's own reference band is
+        # intersected with it by Check.actual inside check().
+        original_domain=Band.from_input(publication['reference'],'reference',positive=True)
+        source={name:publication[name] for name in ('order','fixture','disc','revision')}
+        if proof is not None:
+            # Full paper: the preserved paired sufficient totals reconstruct
+            # the exact joint region and answer a brand-new policy.
+            moments=Paired.archive(proof)
+            return {**source,**check(moments,original_domain,current)}
+        # Summary-only legacy paper: marginals cannot reconstruct the joint
+        # direction.  Exact original conditions repeat the stored verdict;
+        # any fresh condition lacks evidence and stays pending for checking.
+        supported=current.actual(original_domain)
         reading={**current.document(),'used_reference':supported.document() if supported else None,'state':'pending'}
         for old in publication['checks']:
             if all(old[field]==reading[field] for field in ('ratio','reference','scale')):
                 reading['state']=old['state']
                 break
-        return {**{name:publication[name] for name in ('order','fixture','disc','revision')},**reading}
+        return {**source,**reading}
 
     def audit(self,data):
         publication,proof=self.sealed(data)
