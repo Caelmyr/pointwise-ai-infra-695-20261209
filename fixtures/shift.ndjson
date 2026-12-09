@@ -1,0 +1,7 @@
+{"op":"capture","disc":"guide","revision":1,"pairs":[[2,2],[2,2],[2,2],[2,2]]}
+{"op":"fixture","fixture":"probe-7","disc":"guide","reference":["1",3]}
+{"op":"order","order":"shift","fixtures":["probe-7"],"checks":[{"check":"normal","ratio":["3/4","5/4"]}]}
+{"op":"preview","order":"shift"}
+{"op":"seal","order":"shift"}
+{"op":"receipt","order":"shift"}
+{"op":"audit","order":"shift","ratio":["3/4","5/4"]}

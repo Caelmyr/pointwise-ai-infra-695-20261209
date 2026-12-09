@@ -1,0 +1,25 @@
+# ApertureRatio terminal operations
+
+Run `python3.11 -B -m aperture_ratio --archive shift.sqlite`. Enter UTF-8 NDJSON. An input payload of at most 4 MiB, excluding its LF or CRLF terminator, receives one immediate reply. A final frame without newline is allowed. Bad and oversized frames produce an error before the reader resumes at the next line.
+
+## Live record and fixture
+
+`capture` takes `disc`, positive integer `revision` and `pairs`. There must be 2 to 48,000 ordered pairs `[reference, signal]` of signed integer dark-corrected levels with magnitude at most 1,000,000,000. Repeating an identical capture is idempotent. Reusing an existing revision for changed values is an error. The latest capture has the greatest revision number. Identifiers begin with an ASCII letter or digit, followed by up to 47 letters, digits, dots, underscores or hyphens.
+
+`fixture` takes `fixture`, `disc` and the registered physically usable `reference` range. The two exact endpoints are strictly above zero, ordered and may be equal. Repeating the same registration returns its actual holder. `take` marks a fixture as already used by another operator. Fixture identities bind the same disc and physically usable range even as measurement revisions change. `inventory` lists their holders and accepts an optional `disc` filter. `sample` takes `disc` and optional `revision` and returns exact marginal measurements. `support` takes `fixture` and an optional requested `reference` for reporting the intersection with physical bounds before issuing.
+
+## Qualification
+
+`order` takes an `order` identifier, 1 to 24 different `fixtures` in a requested default order, and 1 to 32 `checks` with unique identities. Each check provides `check`, an inclusive `ratio` band, optional `reference` and optional `scale` defaulting to 1. The reference band uses the same strictly positive endpoint rule as a fixture. The observed checked band is its intersection with the actual fixture's range. A scale is a positive rational at most 1,000,000. Ratio and reference endpoints accept integers, decimal strings or fraction strings of the documented precision, with magnitude at most 1,000,000,000. A ratio band can be a single value. Signal ratios can be negative after dark correction.
+
+Use the mean vector and population covariance of the simultaneously measured pairs. The scale multiplies covariance to define the ellipse, or its natural point or line limit when covariance is singular. It is a squared spread multiplier. Restrict this joint region to the usable positive reference interval. The ratio is signal divided by its simultaneous reference. A check is `qualified` if the entire feasible ratio range is within the inclusive contract. A wholly outside range is `held`. A partially qualifying range is `uncertain`. An empty physical intersection is `pending`. Copy stable pair count and marginal observations to the issued report. Signed release uses the actual paired proof and existing fixture availability.
+
+`preview` takes `order` and indicates what could be issued without acquiring a fixture. `seal` takes `order` and chooses one actual fixture that can qualify the most checks as of release. `prefer` on the order honors a named available fixture in a tie. In the absence of an effective preference, the default `policy` of `first` uses recorded order, and `any` permits any tied alternative. A seal with no qualified fixture leaves the order open. A sealed order retains original partial results and cannot spend a fixture again.
+
+## Original release and audit
+
+`receipt` takes `order` and returns the original report, or a null result for an open one. `audit` uses `order`, `ratio`, optional `reference` and optional `scale` with the actual captured evidence and fixture bounds. It can reinterpret the original measurement without changing the publication. `audit_many` applies up to 32 new named check policies in input order. Archived summary-only legacy reports can repeat exact original conditions. Fresh conditions without enough preserved evidence are pending. `verify` checks actual holder, original fixture reference and measurement applicability. `compare` takes two issued reports as `left` and `right` and records conditions or measurement states that changed, including either physical source.
+
+`slice` takes `disc`, optional `revision` and a half-open `range` of 2–256 ordered pair positions. It returns the raw excerpt and its marginal observations. `projection` takes `fixture`, optionally `reference` and `scale`, and returns the separate-channel enclosure for diagnostics. It does not issue any paper. Check eligibility uses the actual joint evidence.
+
+`revisions` lists captured revisions and stored byte totals for one `disc`. `activity` lists sealed orders and their actual disc, fixture and revision, optionally restricted to a `fixture`. `position` reads the current claim status of every fixture under an `order` and the actual adoption if it has sealed. These views do not reserve a fixture.

@@ -1,0 +1,8 @@
+services:
+  bench:
+    build: .
+    stdin_open: true
+    volumes:
+      - data:/archive
+volumes:
+  data:
